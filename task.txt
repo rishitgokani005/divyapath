@@ -1,0 +1,35 @@
+# Firebase Console Setup Guide for DivyaPath
+
+Follow these exact steps to activate Firebase Authentication for your project. Once you get the configuration keys in Step 6, paste them into `public/js/app.js` at the very top.
+
+## Step 1: Create a Project
+1. Go to the [Firebase Console](https://console.firebase.google.com/).
+2. Click **Create a project** (or add project).
+3. Name it **DivyaPath** (or anything you prefer) and click Continue.
+4. (Optional) Disable Google Analytics for this test project and click **Create Project**.
+
+## Step 2: Enable Authentication
+1. Once your project is ready, click on **Build** -> **Authentication** from the left sidebar.
+2. Click the **Get Started** button.
+3. Click on the **Sign-in method** tab.
+4. Click **Email/Password**, enable it, and click Save.
+5. Click **Add new provider**, select **Google**, enable it. Choose a support email from the dropdown and click Save.
+
+## Step 3: Register the Web App
+1. Go to your **Project Settings** (click the gear icon ⚙️ near "Project Overview" on the top left).
+2. Scroll down to the **"Your apps"** section.
+3. Click the **Web icon (`</>`)** to add a web app.
+4. Type an App nickname (like "DivyaPath Web") and click **Register app**.
+
+## Step 4: Copy Configuration & Inject
+1. Firebase will immediately show you a code block titled "Add Firebase SDK".
+2. Look for the `const firebaseConfig = { ... }` object. It will have properties like `apiKey`, `authDomain`, `projectId`, etc.
+3. Copy **ONLY** the `firebaseConfig` object bracket contents.
+4. Open `d:\PROJECTS\crowd_management\public\js\app.js`.
+5. On **Line 26**, replace the temporary Placeholder config variables with your real ones!
+
+## Step 5: Test It Out!
+1. Save `app.js`.
+2. Open `http://localhost:3000` in your browser.
+3. Try standard Sign Up, or hit **Sign in with Google**!
+4. Anyone using `admin@divyapath.com` will instantly be recognized as an Admin across the system.

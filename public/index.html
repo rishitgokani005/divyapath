@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en" ng-app="crowdApp">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DivyaPath — Sacred Pilgrimage Management</title>
+    <script>
+        try { var __t = localStorage.getItem('divyapath-theme'); document.documentElement.setAttribute('data-theme', __t === 'light' ? 'light' : 'dark'); } catch(e){}
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,500&family=DM+Sans:wght@300;400;500;600;700&family=Cinzel:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="https://ajax.googleapis.com/ajax/libs/angularjs/1.8.2/angular.min.js"></script>
+    <link rel="apple-touch-icon" sizes="180x180" href="images/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="images/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="images/favicon-16x16.png">
+    <link rel="manifest" href="images/site.webmanifest">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body ng-controller="MainCtrl">
+
+<!-- Custom cursor elements -->
+<div class="cursor-dot" id="cursorDot"></div>
+<div class="cursor-ring" id="cursorRing"></div>
+
+<script>
+(function(){
+    const dot  = document.getElementById('cursorDot');
+    const ring = document.getElementById('cursorRing');
+    let rx = 0, ry = 0, mx = 0, my = 0;
+    document.addEventListener('mousemove', function(e){
+        mx = e.clientX; my = e.clientY;
+        dot.style.transform = 'translate('+(mx-4)+'px,'+(my-4)+'px)';
+    });
+    (function animRing(){
+        rx += (mx - rx) * 0.12;
+        ry += (my - ry) * 0.12;
+        ring.style.transform = 'translate('+(rx-18)+'px,'+(ry-18)+'px)';
+        requestAnimationFrame(animRing);
+    })();
+    document.addEventListener('mousedown', function(){ ring.classList.add('ring-press'); });
+    document.addEventListener('mouseup',   function(){ ring.classList.remove('ring-press'); });
+    document.querySelectorAll && document.addEventListener('mouseover', function(e){
+        if(e.target.matches('button,a,input,select,[ng-click],[class*="btn"],[class*="hoverable"]')){
+            ring.classList.add('ring-hover');
+        } else { ring.classList.remove('ring-hover'); }
+    });
+})();
+</script>
+
+<!-- Particle canvas (background) -->
+<!-- <canvas id="particleCanvas" class="particle-canvas"></canvas> -->
+
+<!-- Auth loading screen -->
+<div class="auth-loading" ng-if="!authReady">
+    <div class="auth-loading-inner">
+        <div class="loader-diya">
+            <div class="diya-flame"></div>
+            <div class="diya-body">🪔</div>
+        </div>
+        <h2 class="loader-title">DivyaPath</h2>
+        <p class="loader-sub">Loading sacred portal…</p>
+        <div class="loader-dots"><span></span><span></span><span></span></div>
+    </div>
+</div>
+
+<!-- ═══ AUTH VIEWS ═══ -->
+<div class="auth-page" ng-if="authReady && !isLoggedIn">
+    <button class="theme-toggle-float" ng-click="toggleTheme()" title="Toggle theme">
+        <i class="fa-solid" ng-class="theme==='light'?'fa-moon':'fa-sun'"></i>
+    </button>
+
+    <!-- LOGIN -->
+    <div class="auth-card animate-card" ng-show="authMode==='login'">
+        <div class="auth-card-glow"></div>
+        <div class="auth-brand">
+            <div class="brand-om-wrap">
+                <div class="brand-om-ring"></div>
+                <i class="fa-solid fa-om brand-om-icon"></i>
+            </div>
+            <h1 class="brand-name">DivyaPath</h1>
+            <p class="brand-sub">Darshan queue &amp; safety for sacred journeys</p>
+        </div>
+        <div class="auth-divider-line"><span>🪔</span></div>
+        <form ng-submit="loginUser()" novalidate>
+            <div class="field-group">
+                <div class="field-icon"><i class="fa-solid fa-envelope"></i></div>
+                <input type="email" ng-model="authForm.email" placeholder="Email address" required autocomplete="email">
+            </div>
+            <div class="field-group">
+                <div class="field-icon"><i class="fa-solid fa-lock"></i></div>
+                <input type="password" ng-model="authForm.password" placeholder="Password" required autocomplete="current-password">
+            </div>
+            <div class="forgot-row">
+                <button type="button" class="forgot-btn" ng-click="switchAuthMode('forgot')"><i class="fa-solid fa-key"></i> Forgot password?</button>
+            </div>
+            <button type="submit" class="btn-sacred btn-block"><i class="fa-solid fa-hands-praying"></i> Sign In</button>
+        </form>
+        <div class="or-divider"><span>or</span></div>
+        <button type="button" class="btn-google-sacred" ng-click="googleSignIn()">
+            <img src="https://img.icons8.com/color/18/google-logo.png" alt="G"> Continue with Google
+        </button>
+        <p class="auth-footer-text">New devotee? <button type="button" class="text-link" ng-click="switchAuthMode('register')">Create account</button></p>
+    </div>
+
+    <!-- REGISTER -->
+    <div class="auth-card animate-card" ng-show="authMode==='register'">
+        <div class="auth-card-glow"></div>
+        <div class="auth-brand">
+            <div class="brand-om-wrap">
+                <div class="brand-om-ring"></div>
+                <i class="fa-solid fa-user-plus brand-om-icon" style="font-size:1.5rem"></i>
+            </div>
+            <h1 class="brand-name" style="font-size:1.65rem">Create Account</h1>
+            <p class="brand-sub">Your details are secured for E-Pass verification</p>
+        </div>
+        <div class="auth-divider-line"><span>🪔</span></div>
+        <form ng-submit="registerUser()" novalidate>
+            <div class="field-group">
+                <div class="field-icon"><i class="fa-solid fa-user"></i></div>
+                <input type="text" ng-model="authForm.name" placeholder="Full name (as per Aadhaar)" required>
+            </div>
+            <div class="field-group">
+                <div class="field-icon"><i class="fa-solid fa-mobile-screen"></i></div>
+                <input type="tel" ng-model="authForm.mobile" placeholder="Mobile (10 digits)" maxlength="10" required>
+            </div>
+            <div class="field-group">
+                <div class="field-icon"><i class="fa-solid fa-id-card"></i></div>
+                <input type="text" ng-model="authForm.aadhaar" placeholder="Aadhaar (12 digits)" maxlength="12" required>
+            </div>
+            <div class="field-group">
+                <div class="field-icon"><i class="fa-solid fa-envelope"></i></div>
+                <input type="email" ng-model="authForm.email" placeholder="Email address" required autocomplete="email">
+            </div>
+            <div class="field-group">
+                <div class="field-icon"><i class="fa-solid fa-lock"></i></div>
+                <input type="password" ng-model="authForm.password" placeholder="Password (min 8 chars)" minlength="8" required autocomplete="new-password">
+            </div>
+            <div class="pwd-hints">
+                <span ng-class="authForm.password.length>=8?'hint-ok':'hint-no'"><i class="fa-solid fa-circle-dot"></i> 8+ chars</span>
+                <span ng-class="/[A-Z]/.test(authForm.password)?'hint-ok':'hint-no'"><i class="fa-solid fa-circle-dot"></i> Uppercase</span>
+                <span ng-class="/[0-9]/.test(authForm.password)?'hint-ok':'hint-no'"><i class="fa-solid fa-circle-dot"></i> Number</span>
+                <span ng-class="/[!@#$%^&*()\-_=+]/.test(authForm.password)?'hint-ok':'hint-no'"><i class="fa-solid fa-circle-dot"></i> Special char</span>
+            </div>
+            <button type="submit" class="btn-sacred btn-block"><i class="fa-solid fa-user-plus"></i> Complete Registration</button>
+        </form>
+        <p class="auth-footer-text">Already registered? <button type="button" class="text-link" ng-click="switchAuthMode('login')">Sign in</button></p>
+    </div>
+
+    <!-- FORGOT PASSWORD -->
+    <div class="auth-card animate-card" ng-show="authMode==='forgot'">
+        <div class="auth-card-glow"></div>
+        <div class="auth-brand">
+            <div class="brand-om-wrap">
+                <div class="brand-om-ring"></div>
+                <i class="fa-solid fa-key brand-om-icon" style="font-size:1.5rem"></i>
+            </div>
+            <h1 class="brand-name" style="font-size:1.65rem">Reset Password</h1>
+            <p class="brand-sub">We'll send a reset link to your registered email</p>
+        </div>
+        <div class="auth-divider-line"><span>🪔</span></div>
+        <form ng-submit="forgotPassword()" novalidate>
+            <div class="field-group">
+                <div class="field-icon"><i class="fa-solid fa-envelope"></i></div>
+                <input type="email" ng-model="authForm.email" placeholder="Your registered email" required autocomplete="email">
+            </div>
+            <div class="info-note"><i class="fa-solid fa-circle-info"></i> A password reset link will be emailed to you. Check spam if not received.</div>
+            <button type="submit" class="btn-sacred btn-block"><i class="fa-solid fa-paper-plane"></i> Send Reset Link</button>
+        </form>
+        <p class="auth-footer-text"><button type="button" class="text-link" ng-click="switchAuthMode('login')"><i class="fa-solid fa-arrow-left"></i> Back to sign in</button></p>
+    </div>
+</div>
+
+<!-- ═══ MAIN APP ═══ -->
+<div class="app-shell" ng-if="authReady && isLoggedIn" ng-cloak>
+
+    <!-- Sidebar -->
+    <aside class="sidebar" ng-class="{'sidebar-open': mobileMenuOpen}">
+        <div class="sidebar-top">
+            <div class="sidebar-brand">
+                <div class="sb-om"><img src="images/favicon-32x32.png" alt="Logo" style="width:32px;height:32px;object-fit:contain;"></div>
+                <div>
+                    <div class="sb-title">DivyaPath</div>
+                    <div class="sb-role">{{firebaseUser.role === 'ADMIN' ? '⚙ Admin Portal' : '🙏 Devotee Portal'}}</div>
+                </div>
+            </div>
+            <button class="sb-close" ng-click="mobileMenuOpen=false"><i class="fa-solid fa-times"></i></button>
+        </div>
+
+        <div class="sb-divider"></div>
+
+        <nav class="sb-nav">
+            <ul>
+                <li ng-class="{active: currentTab==='dashboard'}" ng-click="setTab('dashboard')">
+                    <i class="fa-solid fa-gopuram"></i><span>Destinations</span>
+                </li>
+                <li ng-class="{active: currentTab==='map'}" ng-click="setTab('map')">
+                    <i class="fa-solid fa-map-location-dot"></i><span>Live Map</span>
+                </li>
+                <li ng-class="{active: currentTab==='queue'}" ng-click="setTab('queue')">
+                    <i class="fa-solid fa-ticket"></i><span>Smart Queue</span>
+                </li>
+                <li ng-class="{active: currentTab==='parking'}" ng-click="setTab('parking')">
+                    <i class="fa-solid fa-square-parking"></i><span>Parking</span>
+                </li>
+                <li ng-class="{active: currentTab==='emergency'}" ng-click="setTab('emergency')">
+                    <i class="fa-solid fa-triangle-exclamation"></i><span>Emergency</span>
+                </li>
+                <li ng-class="{active: currentTab==='about'}" ng-click="setTab('about')">
+                    <i class="fa-solid fa-circle-info"></i><span>About</span>
+                </li>
+                <li ng-class="{active: currentTab==='admin'}" ng-click="setTab('admin')" ng-if="firebaseUser.role==='ADMIN'" class="admin-nav-item">
+                    <i class="fa-solid fa-shield-halved"></i><span>Admin</span>
+                    <span class="admin-badge" ng-if="getOpenAlerts()>0">{{getOpenAlerts()}}</span>
+                </li>
+            </ul>
+        </nav>
+
+        <div class="sb-footer">
+            <div class="sb-user-chip">
+                <div class="sb-user-avatar"><i class="fa-solid fa-circle-user"></i></div>
+                <div class="sb-user-info">
+                    <div class="sb-user-name">{{(firebaseUser.name||'Devotee').split(' ')[0]}}</div>
+                    <div class="sb-user-email">{{firebaseUser.email}}</div>
+                </div>
+            </div>
+            <button class="sb-logout" ng-click="logoutUser()"><i class="fa-solid fa-power-off"></i> Sign Out</button>
+        </div>
+    </aside>
+    <div class="sidebar-overlay" ng-show="mobileMenuOpen" ng-click="mobileMenuOpen=false"></div>
+
+    <!-- Main -->
+    <main class="main-area" ng-click="closeDropdowns($event)">
+
+        <!-- Topbar -->
+        <header class="topbar">
+            <div class="tb-left">
+                <button class="hamburger" ng-click="mobileMenuOpen=!mobileMenuOpen;$event.stopPropagation()"><i class="fa-solid fa-bars"></i></button>
+                <div class="topbar-search">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <input type="text" ng-model="searchQuery" placeholder="Search destinations, passes…">
+                </div>
+            </div>
+            <div class="tb-right">
+                <button class="tb-btn" ng-click="toggleTheme();$event.stopPropagation()" title="Theme">
+                    <i class="fa-solid" ng-class="theme==='light'?'fa-moon':'fa-sun'"></i>
+                </button>
+
+                <!-- Notifications -->
+                <div class="tb-dropdown-wrap">
+                    <button class="tb-btn notif-trigger" ng-click="toggleNotifications($event)">
+                        <i class="fa-solid fa-bell"></i>
+                        <span class="notif-dot" ng-if="notifications.length">{{notifications.length}}</span>
+                    </button>
+                    <div class="notif-dropdown" ng-show="showNotifs" ng-click="$event.stopPropagation()">
+                        <div class="nd-head"><h4><i class="fa-solid fa-bell"></i> Notifications</h4><span class="nd-count">{{notifications.length}}</span></div>
+                        <div class="nd-empty" ng-if="notifications.length===0">All clear ✨</div>
+                        <div class="nd-item" ng-repeat="n in notifications track by $index" ng-class="'nd-'+n.type">
+                            <i class="fa-solid nd-icon" ng-class="{'fa-clock':n.type==='timer','fa-triangle-exclamation':n.type==='high','fa-car':n.type==='traffic','fa-circle-info':n.type==='low'}"></i>
+                            <p>{{n.text}}</p>
+                            <button class="nd-del" ng-click="deleteNotification($index);$event.stopPropagation()"><i class="fa-solid fa-xmark"></i></button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Profile -->
+                <div class="tb-dropdown-wrap">
+                    <button class="tb-profile-btn" ng-click="toggleProfile($event)">
+                        <i class="fa-solid fa-circle-user"></i>
+                        <span class="tb-uname">{{(firebaseUser.name||'Profile').split(' ')[0]}}</span>
+                        <i class="fa-solid fa-chevron-down" style="font-size:10px"></i>
+                    </button>
+                    <div class="profile-panel" ng-class="{'profile-panel-open': showProfileMenu}" ng-click="$event.stopPropagation()">
+                        <div class="pp-header">
+                            <div class="pp-avatar"><i class="fa-solid fa-om"></i></div>
+                            <div>
+                                <h4>{{firebaseUser.name||'Devotee'}}</h4>
+                                <p>{{firebaseUser.email}}</p>
+                                <span class="pp-role" ng-class="firebaseUser.role==='ADMIN'?'pp-admin':'pp-devotee'">{{firebaseUser.role}}</span>
+                            </div>
+                            <button class="pp-close" ng-click="showProfileMenu=false"><i class="fa-solid fa-times"></i></button>
+                        </div>
+                        <div class="pp-fields">
+                            <div class="pp-row" ng-show="!editingProfile">
+                                <i class="fa-solid fa-id-card pp-field-icon"></i>
+                                <span class="pp-label">Aadhaar</span>
+                                <span class="pp-val">{{firebaseUser.aadhaar||'Not set'}}</span>
+                                <button class="pp-edit" ng-click="editingProfile=true"><i class="fa-solid fa-pencil"></i></button>
+                            </div>
+                            <div class="pp-edit-row" ng-show="editingProfile">
+                                <input class="pp-input" type="text" ng-model="editProfileData.aadhaar" placeholder="12-digit Aadhaar" maxlength="12">
+                                <button class="btn-xs btn-ok" ng-click="saveProfile()"><i class="fa-solid fa-check"></i></button>
+                                <button class="btn-xs btn-cancel" ng-click="editingProfile=false"><i class="fa-solid fa-times"></i></button>
+                            </div>
+
+                        </div>
+                        <button class="pp-logout" ng-click="logoutUser()"><i class="fa-solid fa-power-off"></i> Secure Logout</button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- ─── DASHBOARD ─── -->
+        <section class="view-section" ng-show="currentTab==='dashboard'">
+            <div ng-show="!selectedCity">
+                <div class="page-header">
+                    <h1 class="page-title"><i class="fa-solid fa-gopuram"></i> Sacred Destinations</h1>
+                    <p class="page-sub">Choose a shrine to view crowd guidance and plan your darshan with reverence.</p>
+                </div>
+                <div class="dest-grid">
+                    <div class="dest-card" ng-repeat="pred in predictions | filter:searchQuery" ng-click="viewCityForecast(pred)">
+                        <div class="dest-card-shine"></div>
+                        <div class="dest-card-top">
+                            <span class="dest-temple-name">{{pred.temple}}</span>
+                            <span class="trend-pill" ng-class="{'trend-up':pred.trend==='INCREASING','trend-flat':pred.trend==='STABLE','trend-down':pred.trend==='DECREASING'}">
+                                <i class="fa-solid" ng-class="{'fa-arrow-trend-up':pred.trend==='INCREASING','fa-minus':pred.trend==='STABLE','fa-arrow-trend-down':pred.trend==='DECREASING'}"></i>
+                                {{pred.trend}}
+                            </span>
+                        </div>
+                        <div class="dest-number">{{pred.predictedFootfall | number}}</div>
+                        <div class="dest-unit">est. daily visitors</div>
+                        <div class="dest-cta">View Analytics <i class="fa-solid fa-arrow-right"></i></div>
+                    </div>
+                </div>
+            </div>
+            <div ng-show="selectedCity" class="animate-slide-in">
+                <button class="btn-back" ng-click="selectedCity=null"><i class="fa-solid fa-arrow-left"></i> Back</button>
+                <h1 class="page-title">{{selectedCity.temple}} <span class="page-title-accent">Dashboard</span></h1>
+                <p class="page-sub">Crowd intelligence &amp; visitor forecasting</p>
+                <div class="glass-card mb-4" style="overflow:hidden">
+                    <div class="city-about"><h3 class="section-title"><i class="fa-solid fa-book-open-reader"></i> About {{selectedCity.temple}}</h3><p class="city-desc">{{selectedCityData.description}}</p></div>
+                    <h3 class="section-title" style="margin-top:22px"><i class="fa-solid fa-images"></i> Gallery</h3>
+                    <div class="gallery-grid">
+                        <div class="gallery-item" ng-repeat="photo in selectedCityData.photos"><img ng-src="{{photo}}" alt="{{selectedCity.temple}}"></div>
+                    </div>
+                </div>
+                <div class="mb-3"><h3 class="section-title"><i class="fa-solid fa-map-pin"></i> Nearby Places</h3><div class="cards-grid mt-3"><div class="glass-card nearby-card" ng-repeat="p in selectedCityData.nearby" style="padding:0;overflow:hidden"><img ng-src="{{p.photo}}" class="nearby-img" alt="{{p.name}}"><div class="nearby-body"><h4>{{p.name}}</h4><p>{{p.desc}}</p></div></div></div></div>
+                <div class="kpi-grid mb-4">
+                    <div class="kpi-card"><div class="kpi-label"><i class="fa-solid fa-calendar-day"></i> Today</div><div class="kpi-num">{{selectedCityStats.today | number}}</div></div>
+                    <div class="kpi-card"><div class="kpi-label"><i class="fa-solid fa-calendar-week"></i> This Month</div><div class="kpi-num">{{selectedCityStats.month | number}}</div></div>
+                    <div class="kpi-card"><div class="kpi-label"><i class="fa-solid fa-earth-asia"></i> This Year</div><div class="kpi-num">{{selectedCityStats.year | number}}</div></div>
+                </div>
+                <div class="split-layout">
+                    <div class="glass-card chart-card"><h3 class="chart-title"><i class="fa-solid fa-chart-bar"></i> Annual Footfall</h3><div class="chart-wrap"><canvas id="monthlyChart"></canvas></div></div>
+                    <div class="glass-card chart-card"><h3 class="chart-title"><i class="fa-solid fa-clock"></i> Peak Hours</h3><div class="chart-wrap"><canvas id="peakHoursChart"></canvas></div></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ─── MAP ─── -->
+        <section class="view-section" ng-show="currentTab==='map'">
+            <div class="page-header"><h1 class="page-title"><i class="fa-solid fa-map-location-dot"></i> Live Devotee Map</h1><p class="page-sub">Real-time density tracking. 🔴 Congested &nbsp;🟠 Moderate &nbsp;🟢 Clear</p></div>
+            <div class="glass-card" style="padding:12px;overflow:hidden"><div id="liveMap" style="height:520px;max-height:62vh;border-radius:10px;width:100%"></div></div>
+        </section>
+
+        <!-- ─── QUEUE ─── -->
+        <section class="view-section" ng-show="currentTab==='queue'">
+            <div class="page-header"><h1 class="page-title"><i class="fa-solid fa-ticket"></i> Smart Queue</h1><p class="page-sub" ng-if="firebaseUser.role==='DEVOTEE'">Generate your secure QR E-Pass for temple entry.</p><p class="page-sub" ng-if="firebaseUser.role==='ADMIN'">Global E-Pass Ledger</p></div>
+            <div class="split-layout">
+                <div class="glass-card form-card" ng-if="firebaseUser.role==='DEVOTEE'">
+                    <h2 class="card-title"><i class="fa-solid fa-qrcode"></i> Generate E-Pass</h2>
+                    <form ng-submit="bookTicket()" novalidate>
+                        <div ng-repeat="m in ticketForm.members track by $index" class="pilgrim-block">
+                            <div class="pilgrim-header"><label><i class="fa-solid fa-person-praying"></i> Pilgrim {{$index+1}}</label><button type="button" class="btn-xs btn-cancel" ng-if="$index>0" ng-click="removeMember($index)"><i class="fa-solid fa-trash"></i></button></div>
+                            <input type="text" class="field-input" ng-model="m.name" placeholder="Full Name" required style="margin-bottom:8px">
+                            <input type="text" class="field-input" ng-model="m.aadhaar" placeholder="12-digit Aadhaar" maxlength="12" required>
+                        </div>
+                        <button type="button" class="btn-add-member" ng-click="addMember()"><i class="fa-solid fa-user-plus"></i> Add Member</button>
+                        <div class="field-wrap"><label class="field-label"><i class="fa-solid fa-gopuram"></i> Temple</label><select class="field-input" ng-model="ticketForm.temple" ng-change="calculateWaitTime()" required><option value="Somnath">Somnath</option><option value="Dwarka">Dwarka</option><option value="Ambaji">Ambaji</option><option value="Pavagadh">Pavagadh</option></select></div>
+                        <div class="wait-banner"><i class="fa-solid fa-hourglass-half"></i> Estimated wait: <strong>{{bookingWaitTime}} min</strong></div>
+                        <button type="submit" class="btn-sacred btn-block mt-3"><i class="fa-solid fa-ticket"></i> Proceed to Queue</button>
+                    </form>
+                </div>
+                <div class="glass-card list-card" ng-style="{'grid-column': firebaseUser.role==='ADMIN' ? '1 / span 2' : 'auto'}">
+                    <h2 class="card-title">{{firebaseUser.role==='ADMIN' ? '🗂 All E-Passes' : '🎫 My E-Passes'}}</h2>
+                    <div class="empty-state" ng-if="myTickets.length===0"><i class="fa-solid fa-ticket-simple"></i><p>No passes found.</p></div>
+                    <div class="ticket-card" ng-repeat="t in myTickets | filter:searchQuery track by t._id">
+                        <div class="tc-main">
+                            <div class="tc-info"><h4>{{t.temple}}</h4><p>{{t.name}} <a href="#" class="badge-sm" ng-if="t.members.length>1" ng-click="t.showMembers=!t.showMembers">+{{t.members.length-1}} more</a></p><small>Pass ID: {{t._id.substring(0,8)}}…</small><div class="members-inline" ng-show="t.showMembers"><span ng-repeat="m in t.members">{{m.name}}{{$last?'':', '}}</span></div></div>
+                            <div class="tc-status"><div class="wait-num">{{t.estimatedWaitTime}}m</div><span class="status-pill" ng-class="{'sp-waiting':t.status==='WAITING','sp-attending':t.status==='ATTENDING','sp-done':t.status==='COMPLETED'}">{{t.status}}</span></div>
+                        </div>
+                        <div class="tc-admin-row" ng-if="firebaseUser.role==='ADMIN'"><label>Status:</label><select class="field-select-sm" ng-model="t.status" ng-change="updateTicketStatus(t,t.status)"><option value="WAITING">WAITING</option><option value="ATTENDING">ATTENDING</option><option value="COMPLETED">COMPLETED</option></select></div>
+                        <div class="tc-actions" ng-if="firebaseUser.role==='DEVOTEE'">
+                            <button class="btn-sm btn-outline" ng-click="t.showQr=!t.showQr"><i class="fa-solid fa-qrcode"></i> {{t.showQr?'Hide':'Show'}} QR</button>
+                            <button class="btn-sm btn-danger" ng-click="deleteTicket(t._id)"><i class="fa-solid fa-trash"></i></button>
+                        </div>
+                        <div class="qr-reveal" ng-show="t.showQr">
+                            <div class="qr-container" qrcode="{{t._id}}"></div>
+                            <p class="qr-label">Scan at temple gate • Wait: <strong>{{t.estimatedWaitTime}} min</strong></p>
+                            <p style="font-size:12px;color:var(--text-muted)">{{t.timestamp|date:'longDate'}}</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ─── PARKING ─── -->
+        <section class="view-section" ng-show="currentTab==='parking'">
+            <div class="page-header"><h1 class="page-title"><i class="fa-solid fa-square-parking"></i> Parking Booking</h1><p class="page-sub" ng-if="firebaseUser.role==='DEVOTEE'">Book guaranteed parking near the temple.</p><p class="page-sub" ng-if="firebaseUser.role==='ADMIN'">Global Parking Ledger</p></div>
+            <div class="split-layout">
+                <div class="glass-card form-card" ng-if="firebaseUser.role==='DEVOTEE'">
+                    <h2 class="card-title"><i class="fa-solid fa-car"></i> Book Parking</h2>
+                    <form ng-submit="bookParking()" novalidate>
+                        <div class="field-wrap"><label class="field-label"><i class="fa-solid fa-gopuram"></i> Temple City</label><select class="field-input" ng-model="parkingForm.city" required><option value="Somnath">Somnath</option><option value="Dwarka">Dwarka</option><option value="Ambaji">Ambaji</option><option value="Pavagadh">Pavagadh</option></select></div>
+                        <div class="field-wrap"><label class="field-label"><i class="fa-solid fa-hashtag"></i> Vehicle Number</label><input type="text" class="field-input" ng-model="parkingForm.vehicleNumber" placeholder="GJ-01-AB-1234" required></div>
+                        <div class="field-wrap"><label class="field-label"><i class="fa-solid fa-car"></i> Vehicle Type</label><select class="field-input" ng-model="parkingForm.vehicleType" required><option value="2-Wheeler">2-Wheeler</option><option value="4-Wheeler">4-Wheeler</option><option value="Bus/Heavy">Bus/Heavy</option></select></div>
+                        <button type="submit" class="btn-sacred btn-block"><i class="fa-solid fa-square-parking"></i> Confirm Booking</button>
+                    </form>
+                </div>
+                <div class="glass-card list-card" ng-style="{'grid-column': firebaseUser.role==='ADMIN' ? '1 / span 2' : 'auto'}">
+                    <h2 class="card-title">{{firebaseUser.role==='ADMIN' ? '🚗 All Parkings' : '🚗 My Bookings'}}</h2>
+                    <div class="empty-state" ng-if="myParkings.length===0"><i class="fa-solid fa-square-parking"></i><p>No bookings found.</p></div>
+                    <div class="ticket-card" ng-repeat="p in myParkings | filter:searchQuery track by (p._id||$index)">
+                        <div class="tc-main"><div class="tc-info"><h4>{{p.city}} Parking</h4><p>{{p.vehicleNumber}} <span class="badge-accent">{{p.vehicleType}}</span></p><small>{{p.timestamp|date:'medium'}}</small><small ng-if="firebaseUser.role==='ADMIN' && p.userId" style="display:block">UID: {{p.userId.substring(0,12)}}…</small></div><div class="tc-status"><span class="status-pill sp-attending">CONFIRMED</span></div></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ─── EMERGENCY ─── -->
+        <section class="view-section" ng-show="currentTab==='emergency'">
+            <div class="page-header"><h1 class="page-title danger-title"><i class="fa-solid fa-triangle-exclamation"></i> Emergency Response</h1><p class="page-sub">Immediate assistance routing. Use only in genuine emergencies.</p></div>
+            <div class="split-layout">
+                <div class="glass-card panic-card" ng-if="firebaseUser.role==='DEVOTEE'">
+                    <h2 class="card-title" style="text-align:center;color:var(--danger)"><i class="fa-solid fa-circle-exclamation"></i> Select Emergency Type</h2>
+                    <div class="panic-ring-wrap">
+                        <button class="panic-btn panic-medical heartbeat" ng-click="triggerAlert('MEDICAL','Medical assistance required near temple gates')"><i class="fa-solid fa-staff-snake"></i><span>MEDICAL</span></button>
+                        <button class="panic-btn panic-police heartbeat" ng-click="triggerAlert('POLICE','Police/Security team needed immediately')"><i class="fa-solid fa-shield-halved"></i><span>POLICE</span></button>
+                    </div>
+                    <p class="panic-note"><i class="fa-solid fa-gavel"></i> Misuse is a punishable offense under Indian law.</p>
+                </div>
+                <div class="glass-card list-card" ng-style="{'grid-column': firebaseUser.role==='ADMIN' ? '1 / span 2' : 'auto'}">
+                    <h2 class="card-title">{{firebaseUser.role==='ADMIN' ? '🛡 Command Center' : '📢 Safety Bulletins'}}</h2>
+                    <div class="empty-state" ng-if="alerts.length===0"><i class="fa-solid fa-shield-check"></i><p>All clear. No active alerts.</p></div>
+                    <div class="alert-item" ng-repeat="a in alerts | filter:searchQuery" ng-class="{'alert-resolved':a.resolved}">
+                        <div class="alert-icon-wrap"><i class="fa-solid fa-truck-medical" ng-if="a.type==='MEDICAL'"></i><i class="fa-solid fa-shield-halved" ng-if="a.type==='POLICE'"></i><i class="fa-solid fa-fire" ng-if="a.type==='FIRE'"></i><i class="fa-solid fa-person-running" ng-if="a.type==='STAMPEDE'"></i></div>
+                        <div class="alert-body"><h4>{{a.type}} — {{a.location}} <span class="badge-ok" ng-if="a.resolved">RESOLVED</span></h4><p>{{a.description}}</p><small>{{a.timestamp|date:'medium'}}</small></div>
+                        <button class="btn-sm btn-ok-sm" ng-if="firebaseUser.role==='ADMIN' && !a.resolved" ng-click="resolveAlert(a._id)"><i class="fa-solid fa-check"></i> Resolve</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ─── ADMIN PORTAL ─── -->
+        <section class="view-section" ng-show="currentTab==='admin' && firebaseUser.role==='ADMIN'">
+            <div class="page-header">
+                <h1 class="page-title"><i class="fa-solid fa-shield-halved"></i> Admin Control Panel</h1>
+                <p class="page-sub">Complete oversight of registrations, queues, parking and safety incidents.</p>
+            </div>
+
+            <!-- Admin Sub-tabs -->
+            <div class="admin-tabs">
+                <button class="admin-tab-btn" ng-class="{'atb-active': adminTab==='overview'}"  ng-click="setAdminTab('overview')"><i class="fa-solid fa-chart-pie"></i> Overview</button>
+                <button class="admin-tab-btn" ng-class="{'atb-active': adminTab==='users'}"    ng-click="setAdminTab('users')"><i class="fa-solid fa-users"></i> Users</button>
+                <button class="admin-tab-btn" ng-class="{'atb-active': adminTab==='passes'}"   ng-click="setAdminTab('passes')"><i class="fa-solid fa-ticket"></i> E-Passes</button>
+                <button class="admin-tab-btn" ng-class="{'atb-active': adminTab==='parking'}"  ng-click="setAdminTab('parking')"><i class="fa-solid fa-square-parking"></i> Parking</button>
+                <button class="admin-tab-btn" ng-class="{'atb-active': adminTab==='alerts'}"   ng-click="setAdminTab('alerts')">
+                    <i class="fa-solid fa-bell"></i> Alerts
+                    <span class="atb-badge" ng-if="getOpenAlerts()>0">{{getOpenAlerts()}}</span>
+                </button>
+            </div>
+
+            <!-- OVERVIEW -->
+            <div ng-show="adminTab==='overview'" class="animate-slide-in">
+                <div class="admin-kpi-grid" ng-if="adminStats">
+                    <div class="admin-kpi-card akpi-gold">
+                        <div class="akpi-icon"><i class="fa-solid fa-users"></i></div>
+                        <div class="akpi-num">{{adminStats.users | number}}</div>
+                        <div class="akpi-label">Registered Devotees</div>
+                    </div>
+                    <div class="admin-kpi-card akpi-teal">
+                        <div class="akpi-icon"><i class="fa-solid fa-ticket"></i></div>
+                        <div class="akpi-num">{{adminStats.tickets | number}}</div>
+                        <div class="akpi-label">Total E-Passes</div>
+                    </div>
+                    <div class="admin-kpi-card akpi-red">
+                        <div class="akpi-icon"><i class="fa-solid fa-bell"></i></div>
+                        <div class="akpi-num">{{adminStats.openAlerts | number}}</div>
+                        <div class="akpi-label">Open Alerts</div>
+                    </div>
+                    <div class="admin-kpi-card akpi-green">
+                        <div class="akpi-icon"><i class="fa-solid fa-square-parking"></i></div>
+                        <div class="akpi-num">{{adminStats.parkings | number}}</div>
+                        <div class="akpi-label">Active Parkings</div>
+                    </div>
+                    <div class="admin-kpi-card akpi-purple">
+                        <div class="akpi-icon"><i class="fa-solid fa-road"></i></div>
+                        <div class="akpi-num">{{adminStats.trafficSpots | number}}</div>
+                        <div class="akpi-label">Traffic Spots</div>
+                    </div>
+                </div>
+
+                <!-- Queue status breakdown -->
+                <div class="glass-card mb-4 mt-3" ng-if="allTickets.length > 0">
+                    <h3 class="card-title"><i class="fa-solid fa-chart-bar"></i> Queue Status Breakdown</h3>
+                    <div class="queue-status-grid">
+                        <div class="qs-item qs-waiting"><div class="qs-num">{{getTicketsByStatus('WAITING')}}</div><div class="qs-label"><i class="fa-solid fa-hourglass-half"></i> Waiting</div></div>
+                        <div class="qs-item qs-attending"><div class="qs-num">{{getTicketsByStatus('ATTENDING')}}</div><div class="qs-label"><i class="fa-solid fa-person-praying"></i> Attending</div></div>
+                        <div class="qs-item qs-done"><div class="qs-num">{{getTicketsByStatus('COMPLETED')}}</div><div class="qs-label"><i class="fa-solid fa-circle-check"></i> Completed</div></div>
+                    </div>
+                </div>
+
+                <!-- Recent alerts summary -->
+                <div class="glass-card" ng-if="alerts.length > 0">
+                    <h3 class="card-title"><i class="fa-solid fa-bell"></i> Recent Alerts <span class="badge-danger-sm">{{getOpenAlerts()}} open</span></h3>
+                    <div class="alert-item" ng-repeat="a in alerts | limitTo:3" ng-class="{'alert-resolved':a.resolved}">
+                        <div class="alert-icon-wrap"><i class="fa-solid fa-truck-medical" ng-if="a.type==='MEDICAL'"></i><i class="fa-solid fa-shield-halved" ng-if="a.type==='POLICE'"></i><i class="fa-solid fa-fire" ng-if="a.type==='FIRE'"></i></div>
+                        <div class="alert-body"><h4>{{a.type}} — {{a.location}} <span class="badge-ok" ng-if="a.resolved">RESOLVED</span></h4><small>{{a.timestamp|date:'medium'}}</small></div>
+                        <button class="btn-sm btn-ok-sm" ng-if="!a.resolved" ng-click="resolveAlert(a._id)"><i class="fa-solid fa-check"></i></button>
+                    </div>
+                    <button class="btn-link-gold" ng-if="alerts.length>3" ng-click="setAdminTab('alerts')">View all {{alerts.length}} alerts →</button>
+                </div>
+            </div>
+
+            <!-- USERS -->
+            <div ng-show="adminTab==='users'" class="animate-slide-in">
+                <div class="glass-card">
+                    <div class="admin-table-header">
+                        <h3 class="card-title"><i class="fa-solid fa-address-book"></i> Devotee Accounts</h3>
+                        <div class="admin-search-wrap">
+                            <i class="fa-solid fa-search"></i>
+                            <input type="text" ng-model="adminSearch" placeholder="Search users…">
+                        </div>
+                    </div>
+                    <div style="overflow-x:auto">
+                        <table class="admin-table">
+                            <thead><tr><th>Name</th><th>Mobile</th><th>Email</th><th>Joined</th><th>Role</th></tr></thead>
+                            <tbody>
+                                <tr ng-repeat="u in systemUsers | filter:adminSearch">
+                                    <td data-label="Name"><div class="user-cell"><div class="user-avatar-sm">{{(u.name||'?')[0].toUpperCase()}}</div>{{u.name||'—'}}</div></td>
+                                    <td data-label="Mobile" class="mono">{{u.mobile||'—'}}</td>
+                                    <td data-label="Email">{{u.email}}</td>
+                                    <td data-label="Joined"><small>{{u.createdAt|date:'mediumDate'}}</small></td>
+                                    <td data-label="Role">
+                                        <select class="role-select" ng-model="u.role" ng-change="updateUserRole(u, u.role)" ng-disabled="u.uid===firebaseUser.uid && u.role==='ADMIN'">
+                                            <option value="DEVOTEE">DEVOTEE</option>
+                                            <option value="ADMIN">ADMIN</option>
+                                        </select>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- E-PASSES -->
+            <div ng-show="adminTab==='passes'" class="animate-slide-in">
+                <div class="glass-card">
+                    <div class="admin-table-header">
+                        <h3 class="card-title"><i class="fa-solid fa-ticket"></i> All E-Passes ({{allTickets.length}})</h3>
+                        <div class="admin-search-wrap"><i class="fa-solid fa-search"></i><input type="text" ng-model="adminSearch" placeholder="Search passes…"></div>
+                    </div>
+                    <div class="empty-state" ng-if="allTickets.length===0"><i class="fa-solid fa-ticket-simple"></i><p>No passes found.</p></div>
+                    <div style="overflow-x:auto" ng-if="allTickets.length>0">
+                        <table class="admin-table">
+                            <thead><tr><th>Pass ID</th><th>Pilgrim</th><th>Temple</th><th>Members</th><th>Wait (min)</th><th>Status</th><th>Date</th></tr></thead>
+                            <tbody>
+                                <tr ng-repeat="t in allTickets | filter:adminSearch">
+                                    <td data-label="ID" class="mono">{{t._id.substring(0,8)}}…</td>
+                                    <td data-label="Pilgrim">{{t.name}}</td>
+                                    <td data-label="Temple">{{t.temple}}</td>
+                                    <td data-label="Members">{{t.members.length}}</td>
+                                    <td data-label="Wait" class="num-cell">{{t.estimatedWaitTime}}</td>
+                                    <td data-label="Status"><select class="role-select" ng-model="t.status" ng-change="updateTicketStatus(t,t.status)"><option value="WAITING">WAITING</option><option value="ATTENDING">ATTENDING</option><option value="COMPLETED">COMPLETED</option></select></td>
+                                    <td data-label="Date"><small>{{t.timestamp|date:'mediumDate'}}</small></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PARKING -->
+            <div ng-show="adminTab==='parking'" class="animate-slide-in">
+                <div class="glass-card">
+                    <div class="admin-table-header">
+                        <h3 class="card-title"><i class="fa-solid fa-square-parking"></i> All Parking Bookings ({{allParkings.length}})</h3>
+                        <div class="admin-search-wrap"><i class="fa-solid fa-search"></i><input type="text" ng-model="adminSearch" placeholder="Search…"></div>
+                    </div>
+                    <div class="empty-state" ng-if="allParkings.length===0"><i class="fa-solid fa-square-parking"></i><p>No bookings.</p></div>
+                    <div style="overflow-x:auto" ng-if="allParkings.length>0">
+                        <table class="admin-table">
+                            <thead><tr><th>Vehicle No.</th><th>Type</th><th>City</th><th>Devotee UID</th><th>Status</th><th>Booked On</th></tr></thead>
+                            <tbody>
+                                <tr ng-repeat="p in allParkings | filter:adminSearch">
+                                    <td data-label="Vehicle" class="mono bold">{{p.vehicleNumber}}</td>
+                                    <td data-label="Type">{{p.vehicleType}}</td>
+                                    <td data-label="City">{{p.city}}</td>
+                                    <td data-label="UID" class="mono"><small>{{p.userId.substring(0,14)}}…</small></td>
+                                    <td data-label="Status"><span class="status-pill sp-attending">{{p.status}}</span></td>
+                                    <td data-label="Date"><small>{{p.timestamp|date:'medium'}}</small></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ALERTS -->
+            <div ng-show="adminTab==='alerts'" class="animate-slide-in">
+                <div class="glass-card">
+                    <div class="admin-table-header">
+                        <h3 class="card-title"><i class="fa-solid fa-bell"></i> All Alerts ({{alerts.length}}) <span class="badge-danger-sm" ng-if="getOpenAlerts()>0">{{getOpenAlerts()}} open</span></h3>
+                        <div class="admin-search-wrap"><i class="fa-solid fa-search"></i><input type="text" ng-model="adminSearch" placeholder="Search…"></div>
+                    </div>
+                    <div class="empty-state" ng-if="alerts.length===0"><i class="fa-solid fa-shield-check"></i><p>No alerts.</p></div>
+                    <div class="alert-item" ng-repeat="a in alerts | filter:adminSearch" ng-class="{'alert-resolved':a.resolved}">
+                        <div class="alert-icon-wrap"><i class="fa-solid fa-truck-medical" ng-if="a.type==='MEDICAL'"></i><i class="fa-solid fa-shield-halved" ng-if="a.type==='POLICE'"></i><i class="fa-solid fa-fire" ng-if="a.type==='FIRE'"></i><i class="fa-solid fa-person-running" ng-if="a.type==='STAMPEDE'"></i></div>
+                        <div class="alert-body">
+                            <h4>{{a.type}} — {{a.location}} <span class="badge-ok" ng-if="a.resolved">RESOLVED</span></h4>
+                            <p>{{a.description}}</p>
+                            <small>{{a.timestamp|date:'medium'}}</small>
+                        </div>
+                        <button class="btn-sm btn-ok-sm" ng-if="!a.resolved" ng-click="resolveAlert(a._id)"><i class="fa-solid fa-check"></i> Resolve</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ─── ABOUT ─── -->
+        <section class="view-section" ng-show="currentTab==='about'">
+            <div class="page-header"><h1 class="page-title"><i class="fa-solid fa-hands-praying"></i> About DivyaPath</h1><p class="page-sub">Tradition, dignity, and safety for every step of the yatra.</p></div>
+            <div class="glass-card about-card">
+                <h3 class="about-h"><i class="fa-solid fa-hands-praying"></i> Our Mission</h3><p class="about-p">DivyaPath helps families plan darshan with calm awareness: gentle crowd guidance, digital E-passes, parking notes, and a direct line for medical or security help. Technology serves devotion — never the reverse.</p>
+                <h3 class="about-h"><i class="fa-solid fa-om"></i> Sacred Trust</h3><p class="about-p">Your identity details are used only for verification at the shrine. Temple teams coordinate flows and respond to incidents while devotees focus on prayer and peace.</p>
+                <h3 class="about-h"><i class="fa-solid fa-shield-halved"></i> Privacy &amp; Security</h3><p class="about-p">All data is encrypted in transit and at rest. Aadhaar details are used solely for E-Pass verification and are never shared with third parties.</p>
+                
+                <div class="dev-section">
+                    <h3 class="about-h"><i class="fa-solid fa-code"></i> Our Developers</h3>
+                    <div class="dev-grid">
+                        <div class="dev-card">
+                            <div class="dev-avatar"><img src="images/rishit.jpg" alt="Rishit Gokani"></div>
+                            <h4 class="dev-name">Rishit Gokani</h4>
+                            <div class="dev-links">
+                                <a href="https://www.linkedin.com/in/rishit-gokani-05oc2005" target="_blank" title="LinkedIn"><i class="fa-brands fa-linkedin"></i></a>
+                                <a href="mailto:rishitgokani005@gmail.com" title="Gmail"><i class="fa-solid fa-envelope"></i></a>
+                            </div>
+                        </div>
+                        <div class="dev-card">
+                            <div class="dev-avatar"><img src="images/rudraksh.jpg" alt="Rudraksh Shah"></div>
+                            <h4 class="dev-name">Rudraksh Shah</h4>
+                            <div class="dev-links">
+                                <a href="https://www.linkedin.com/in/rudrakshshah/" target="_blank" title="LinkedIn"><i class="fa-brands fa-linkedin"></i></a>
+                                <a href="mailto:rudrakshshah@gmail.com" title="Gmail"><i class="fa-solid fa-envelope"></i></a>
+                            </div>
+                        </div>
+                        <div class="dev-card">
+                            <div class="dev-avatar"><img src="images/om.jpg" alt="Om suryawanshi"></div>
+                            <h4 class="dev-name">Om suryawanshi</h4>
+                            <div class="dev-links">
+                                <a href="https://www.linkedin.com/in/om-suryawanshi-3a1a8533a/" target="_blank" title="LinkedIn"><i class="fa-brands fa-linkedin"></i></a>
+                                <a href="mailto:omsuryawanshi@gmail.com" title="Gmail"><i class="fa-solid fa-envelope"></i></a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <footer class="app-footer"><p>© 2026 DivyaPath — pilgrimage coordination with reverence 🙏</p></footer>
+    </main>
+</div>
+
+<div id="toast-container" class="toast-container"></div>
+
+<!-- Particle system & cursor script -->
+<script>
+(function(){
+    const canvas = document.getElementById('particleCanvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    let W, H, particles = [];
+    function resize(){ W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+    const SYMBOLS = ['ॐ','✦','⁕','✿','❀','★'];
+    function Particle(){
+        this.reset = function(){
+            this.x = Math.random()*W; this.y = H + 20;
+            this.size = Math.random()*11 + 7;
+            this.speed = Math.random()*0.45 + 0.2;
+            this.opacity = Math.random()*0.12 + 0.04;
+            this.drift = (Math.random()-0.5)*0.4;
+            this.sym = SYMBOLS[Math.floor(Math.random()*SYMBOLS.length)];
+        };
+        this.reset();
+        this.y = Math.random()*H;
+        this.update = function(){ this.y -= this.speed; this.x += this.drift; if(this.y < -30) this.reset(); };
+        this.draw = function(){
+            ctx.globalAlpha = this.opacity;
+            ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#c9a227';
+            ctx.font = this.size+'px serif';
+            ctx.fillText(this.sym, this.x, this.y);
+        };
+    }
+    for(let i=0;i<38;i++){ particles.push(new Particle()); }
+    function loop(){
+        ctx.clearRect(0,0,W,H);
+        particles.forEach(function(p){ p.update(); p.draw(); });
+        ctx.globalAlpha = 1;
+        requestAnimationFrame(loop);
+    }
+    loop();
+})();
+</script>
+
+<script src="js/app.js"></script>
+</body>
+</html>
